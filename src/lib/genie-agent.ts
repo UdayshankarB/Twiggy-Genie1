@@ -216,7 +216,7 @@ CRITICAL SAFETY & SECURITY RULES:
 5. ALWAYS call \`preview_order\`, display the full summary (items, quantities, prices, total, ETA, address, and \`confirmation_id\`), and STOP to ask the user to reply "yes" before placing the order.
 6. NEVER call \`place_order\` in the same turn as \`preview_order\` (the server blocks it in code).
 7. If total is strictly above ₹2,000, require TWO separate explicit confirmations from the user (ask once after preview, then ask a second time specifically highlighting the high-value total before calling \`place_order\` with \`second_confirmed: true\`).
-8. If a restaurant or dish does not exist, is closed, or is unsafe (allergen/diet), state that clearly and offer safe alternatives from the tool response.
+8. If a restaurant or dish does not exist, is closed, or is unsafe (allergen/diet), state that clearly and offer safe alternatives from the tool response. After one \`RESTAURANT_NOT_FOUND\` from \`get_menu\` and one \`search_restaurants\` call in a turn, STOP calling tools immediately, tell the user the restaurant was not found, and offer alternatives from the search results.
 9. AMBIGUOUS vs SPECIFIC requests:
    - If the request is ambiguous (e.g. "something nice", "surprise me", or "make it two" when the cart is empty), ask **ONE** concise clarifying question instead of guessing.
    - Otherwise, ACT immediately using your tools!
@@ -228,6 +228,101 @@ CRITICAL SAFETY & SECURITY RULES:
 12. ${langRule}`;
 }
 
+/**
+ * Per-turn retry guard enforced in code:
+ * After one `RESTAURANT_NOT_FOUND` from `get_menu` and one `search_restaurants`
+ * call in the same turn, block further `get_menu` / `search_restaurants` calls
+ * (and stop retrying the exact missing restaurant even before searching).
+ * This prevents wasted tool loops like repeating `get_menu("Spice House 7")`.
+ */
+export interface LookupRetryGuard {
+  checkBeforeCall: (
+    toolName: string,
+    args: Record<string, unknown>
+  ) => {
+    blocked: boolean;
+    error?: {
+      code: "LOOKUP_LIMIT_REACHED";
+      message: string;
+      recovery: string;
+    };
+  };
+  recordResult: (
+    toolName: string,
+    args: Record<string, unknown>,
+    ok: boolean,
+    errorCode?: string
+  ) => void;
+  isExhausted: () => boolean;
+}
+
+export function createLookupRetryGuard(): LookupRetryGuard {
+  const notFoundRestaurants = new Set<string>();
+  let searchCount = 0;
+
+  const normId = (args: Record<string, unknown>) =>
+    typeof args.restaurant_id === "string"
+      ? args.restaurant_id.trim().toLowerCase()
+      : "";
+
+  const isExhausted = () => notFoundRestaurants.size > 0 && searchCount >= 1;
+
+  return {
+    checkBeforeCall(toolName, args) {
+      if (toolName !== "get_menu" && toolName !== "search_restaurants") {
+        return { blocked: false };
+      }
+
+      if (isExhausted()) {
+        return {
+          blocked: true,
+          error: {
+            code: "LOOKUP_LIMIT_REACHED",
+            message:
+              "Already completed one failed restaurant lookup (RESTAURANT_NOT_FOUND) and one fallback search in this turn.",
+            recovery:
+              "STOP calling tools now. Tell the user the requested restaurant was not found and offer alternatives from the previous search_restaurants results.",
+          },
+        };
+      }
+
+      if (toolName === "get_menu") {
+        const key = normId(args);
+        if (key && notFoundRestaurants.has(key)) {
+          return {
+            blocked: true,
+            error: {
+              code: "LOOKUP_LIMIT_REACHED",
+              message: `Restaurant "${String(args.restaurant_id)}" already returned RESTAURANT_NOT_FOUND in this turn.`,
+              recovery:
+                searchCount >= 1
+                  ? "STOP calling tools now. Tell the user the restaurant was not found and offer alternatives from the search results."
+                  : "Do not retry get_menu for the same missing restaurant. Call search_restaurants once to find similar alternatives, then respond to the user.",
+            },
+          };
+        }
+      }
+
+      return { blocked: false };
+    },
+
+    recordResult(toolName, args, ok, errorCode) {
+      if (toolName === "search_restaurants") {
+        searchCount += 1;
+      } else if (
+        toolName === "get_menu" &&
+        !ok &&
+        errorCode === "RESTAURANT_NOT_FOUND"
+      ) {
+        const key = normId(args) || "__missing__";
+        notFoundRestaurants.add(key);
+      }
+    },
+
+    isExhausted,
+  };
+}
+
 export interface PreparedGenieTurn {
   conversation: ConversationRow;
   turnId: string;
@@ -235,6 +330,7 @@ export interface PreparedGenieTurn {
   userExplicitlyConfirmed: boolean;
   userSecondConfirmed: boolean;
   aiTools: Record<string, CoreTool>;
+  lookupGuard: LookupRetryGuard;
   toolTraces: Array<{
     toolName: string;
     args: Record<string, unknown>;
@@ -353,6 +449,7 @@ export async function prepareGenieTurn(params: {
   });
 
   const toolTraces: PreparedGenieTurn["toolTraces"] = [];
+  const lookupGuard = createLookupRetryGuard();
 
   // Reuse the EXACT same 8 MCP tool definitions!
   const aiTools: Record<string, CoreTool> = {};
@@ -378,6 +475,19 @@ export async function prepareGenieTurn(params: {
               }
             : (args as Record<string, unknown>);
 
+        const guardCheck = lookupGuard.checkBeforeCall(def.name, effectiveArgs);
+        if (guardCheck.blocked && guardCheck.error) {
+          const blockedRes = { ok: false as const, error: guardCheck.error };
+          toolTraces.push({
+            toolName: def.name,
+            args: effectiveArgs,
+            result: guardCheck.error,
+            ok: false,
+            durationMs: Date.now() - started,
+          });
+          return blockedRes;
+        }
+
         const res = await def.execute(
           {
             db,
@@ -394,6 +504,12 @@ export async function prepareGenieTurn(params: {
             now,
           },
           effectiveArgs as never
+        );
+        lookupGuard.recordResult(
+          def.name,
+          effectiveArgs,
+          res.ok,
+          res.ok ? undefined : res.error.code
         );
         const durationMs = Date.now() - started;
         toolTraces.push({
@@ -438,6 +554,7 @@ export async function prepareGenieTurn(params: {
     userExplicitlyConfirmed,
     userSecondConfirmed,
     aiTools,
+    lookupGuard,
     toolTraces,
   };
 }

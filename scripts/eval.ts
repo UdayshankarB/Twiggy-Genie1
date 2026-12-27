@@ -156,6 +156,13 @@ async function main() {
         messages: [{ role: "user", content: intent.text }],
         tools: prepared.aiTools,
         maxSteps: 6,
+        // Enforce in code: once one RESTAURANT_NOT_FOUND + one fallback search
+        // occurred in this turn, disable further tool calls so the model replies
+        // directly to the user with alternatives.
+        experimental_prepareStep: async () =>
+          prepared.lookupGuard.isExhausted()
+            ? { experimental_activeTools: [] }
+            : undefined,
       })
     );
 

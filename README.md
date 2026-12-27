@@ -99,20 +99,31 @@ GEMINI_API_KEY=your_key npm run eval
 Runs 25+ varied intents from `./twiggy_genie_v1/intents.json` end-to-end with a fresh user per intent. Outcomes are checked strictly against Postgres tables (`cart_items`, `orders`, `tool_logs`), **not** the model's claims.
 - Retries rate-limited (429) Gemini responses with exponential backoff.
 - Saves full failure traces to `./evals/failures/intent-<id>.json`.
-- Saves summary metrics to `./evals/last-run.json`.
+- Saves summary metrics to `./evals/last-run.json` (previous baseline kept in `./evals/last-run.before-intent6-fix.json`).
 
-### Eval Results
-> **Not yet executed in this build environment** because `GEMINI_API_KEY` was not provided. No numbers have been fabricated. After adding `GEMINI_API_KEY`, run `npm run eval` and paste the summary table here:
+### Eval Results (`gemini-3.5-flash-lite`, `USE_PGLITE=true`)
 
-| Metric | Value |
-| --- | --- |
-| Model | *(pending `npm run eval`)* |
-| Intents Run | *(≥25)* |
-| Task Success Rate | *(pending)* |
-| Constraint Violations | *(pending)* |
-| Avg Tool Calls | *(pending)* |
-| Avg Latency (ms) | *(pending)* |
-| Total Est. Cost (USD) | *(pending)* |
+| Metric | Before lookup retry guard (`last-run.before-intent6-fix.json`) | After lookup retry guard (`last-run.json`) |
+| --- | --- | --- |
+| Run timestamp (UTC) | `2026-12-26T07:18:45.613Z` | `2026-12-27T16:52:08.994Z` |
+| Intents Run | 25 | 25 |
+| Task Success Rate | 100% (25/25) | 100% (25/25) |
+| Constraint Violations | 0 | 0 |
+| Avg Tool Calls | 2.8 | 2.4 |
+| Avg Latency (ms) | 12,253 | 15,032 |
+| Total Est. Cost (USD) | $0.047334 | $0.049989 |
+
+#### Intent #6 (`"order from Spice House 7, whatever they recommend"`) Before vs After
+
+| Metric | Before | After |
+| --- | --- | --- |
+| Tool Calls | 6 (3× `get_menu` + 3× `search_restaurants`) | 2 (1× `get_menu` + 1× `search_restaurants`) |
+| Latency (ms) | 41,310 | 27,930 |
+| Input / Output Tokens | 7,801 / 77 | 6,441 / 70 |
+| Est. Cost (USD) | $0.000811 | $0.000672 |
+| Outcome | PASS (`violations: []`) | PASS (`violations: []`) |
+
+> Live MCP SDK end-to-end results against production (`https://twiggy-genie224.vercel.app`) are saved in `./evals/mcp-e2e-results.json` (21/21 passed).
 
 ## Safety Rules Summary
 - **Allergens**: Hard-blocked in `add_to_cart`, `preview_order`, and `place_order`.
@@ -123,6 +134,7 @@ Runs 25+ varied intents from `./twiggy_genie_v1/intents.json` end-to-end with a 
 - **Double-Submit Protection**: Atomic conditional consume inside a DB transaction + unique `confirmation_id` / `idempotency_key`.
 - **High-Value Guard**: Orders strictly above ₹2,000 require an explicit second confirmation (`second_confirmed: true`).
 - **Prompt-Injection Defense**: Restaurant descriptions are explicitly returned as `untrusted_description` with warnings. **No tool can modify the delivery address.**
+- **Lookup Retry Guard**: In Genie turns (`src/lib/genie-agent.ts`), after one `RESTAURANT_NOT_FOUND` from `get_menu` and one fallback `search_restaurants` call, further lookup/search calls in that turn are blocked in code (`LOOKUP_LIMIT_REACHED`, and `experimental_prepareStep` disables tools in `scripts/eval.ts`) so the agent responds immediately with alternatives.
 - **ETA Formula**: `prep_minutes + ceil((haversine_km / 25) * 60)` (25 km/h courier speed).
 - **IST Open Hours**: Both `is_open = true` AND current IST time within `open_hours`, including overnight ranges (`18:00-02:00`).
 
