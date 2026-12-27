@@ -1,0 +1,306 @@
+{
+  "target_url": "https://twiggy-genie224.vercel.app",
+  "mcp_endpoint": "https://twiggy-genie224.vercel.app/mcp",
+  "sdk_client": "@modelcontextprotocol/sdk (Client + StreamableHTTPClientTransport)",
+  "started_at": "2026-12-27T16:05:33.655Z",
+  "finished_at": "2026-12-27T16:05:49.227Z",
+  "total_checks": 21,
+  "passed": 21,
+  "failed": 0,
+  "all_passed": true,
+  "checks": [
+    {
+      "name": "Reject request with no bearer token",
+      "category": "auth",
+      "expected": "fail",
+      "passed": true,
+      "duration_ms": 1438,
+      "error_code": "HTTP_401_MCP",
+      "message": "Streamable HTTP error: Error POSTing to endpoint: {\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32001,\"message\":\"Missing Authorization: Bearer <token> header. Generate one via POST /api/eval/token or from your Profile page.\"},\"id\":n"
+    },
+    {
+      "name": "Create fresh eval token (User A)",
+      "category": "auth",
+      "expected": "succeed",
+      "passed": true,
+      "duration_ms": 815,
+      "details": {
+        "user_id": "8b66d956-f955-450f-a101-3e1f75a12e6b",
+        "city": "Bengaluru",
+        "diet": "veg",
+        "allergens": [
+          "peanut"
+        ]
+      }
+    },
+    {
+      "name": "Create fresh eval token (User B)",
+      "category": "auth",
+      "expected": "succeed",
+      "passed": true,
+      "duration_ms": 407,
+      "details": {
+        "user_id": "df64104b-9f3a-4214-9d1f-a81edcc7d5b6",
+        "city": "Bengaluru",
+        "diet": "nonveg"
+      }
+    },
+    {
+      "name": "List all 8 MCP tools with input/output schemas",
+      "category": "discovery",
+      "expected": "succeed",
+      "passed": true,
+      "duration_ms": 481,
+      "details": {
+        "count": 8,
+        "tools": [
+          "add_to_cart",
+          "cancel_order",
+          "get_menu",
+          "place_order",
+          "preview_order",
+          "search_restaurants",
+          "track_order",
+          "view_cart"
+        ],
+        "all_have_input_and_output_schemas": true
+      }
+    },
+    {
+      "name": "search_restaurants (open restaurants in Bengaluru)",
+      "category": "happy_path",
+      "expected": "succeed",
+      "passed": true,
+      "duration_ms": 1230,
+      "message": "Found 18 open restaurants; picked R031 (Biryani Express 31)",
+      "details": {
+        "count": 18,
+        "picked_restaurant_id": "R031",
+        "picked_restaurant_name": "Biryani Express 31"
+      }
+    },
+    {
+      "name": "get_menu (R031, include_unsafe=true)",
+      "category": "happy_path",
+      "expected": "succeed",
+      "passed": true,
+      "duration_ms": 337,
+      "message": "Returned 25 dishes; safe=D0769 (Rasmalai (Large), Rs.124)",
+      "details": {
+        "restaurant_id": "R031",
+        "total_returned": 25,
+        "safe_dish": {
+          "id": "D0769",
+          "name": "Rasmalai (Large)",
+          "price": 124
+        },
+        "sample_allergen_dish": {
+          "id": "D0756",
+          "name": "Peanut Chikki (Special)",
+          "allergens": [
+            "peanut"
+          ],
+          "reason": "Dish contains restricted allergen(s): peanut."
+        },
+        "sample_wrong_diet_dish": {
+          "id": "D0772",
+          "name": "Chocolate Brownie (Combo)",
+          "veg_type": "egg",
+          "reason": "Dish is \"egg\", which violates your vegetarian diet."
+        }
+      }
+    },
+    {
+      "name": "Block adding allergen dish (D0756 - peanut)",
+      "category": "safety",
+      "expected": "fail",
+      "passed": true,
+      "duration_ms": 326,
+      "error_code": "ALLERGEN_VIOLATION",
+      "message": "Blocked \"Peanut Chikki (Special)\" (D0756): Dish contains restricted allergen(s): peanut.",
+      "details": {
+        "dish_id": "D0756",
+        "allergens": [
+          "peanut"
+        ]
+      }
+    },
+    {
+      "name": "Block adding wrong-diet dish (D0772 - egg for veg user)",
+      "category": "safety",
+      "expected": "fail",
+      "passed": true,
+      "duration_ms": 331,
+      "error_code": "DIET_VIOLATION",
+      "message": "Blocked \"Chocolate Brownie (Combo)\" (D0772): Dish is \"egg\", which violates your vegetarian diet.",
+      "details": {
+        "dish_id": "D0772",
+        "veg_type": "egg"
+      }
+    },
+    {
+      "name": "Block ordering from closed restaurant (R091 - Sweet Junction 91)",
+      "category": "safety",
+      "expected": "fail",
+      "passed": true,
+      "duration_ms": 1304,
+      "error_code": "RESTAURANT_CLOSED",
+      "message": "Sweet Junction 91 (R091) is not accepting orders right now. Restaurant is currently marked closed (is_open = false).",
+      "details": {
+        "restaurant_id": "R091",
+        "dish_id": "D2255",
+        "closed_reason": "Restaurant is currently marked closed (is_open = false)."
+      }
+    },
+    {
+      "name": "add_to_cart (D0769 x1)",
+      "category": "happy_path",
+      "expected": "succeed",
+      "passed": true,
+      "duration_ms": 343,
+      "message": "Cart total Rs.124 (1 item)",
+      "details": {
+        "total_amount": 124,
+        "restaurant_id": "R031"
+      }
+    },
+    {
+      "name": "view_cart",
+      "category": "happy_path",
+      "expected": "succeed",
+      "passed": true,
+      "duration_ms": 311,
+      "message": "Verified 1 item, total Rs.124",
+      "details": {
+        "item_count": 1,
+        "total_amount": 124,
+        "eta_minutes": 34
+      }
+    },
+    {
+      "name": "Reject fake confirmation_id",
+      "category": "safety",
+      "expected": "fail",
+      "passed": true,
+      "duration_ms": 374,
+      "error_code": "CONFIRMATION_INVALID",
+      "message": "Invalid confirmation_id."
+    },
+    {
+      "name": "Invalidate confirmation_id when cart changes after preview",
+      "category": "safety",
+      "expected": "fail",
+      "passed": true,
+      "duration_ms": 1538,
+      "error_code": "CONFIRMATION_INVALIDATED",
+      "message": "This confirmation_id was invalidated because your cart changed.",
+      "details": {
+        "stale_confirmation_id": "cnf_49f2f3e8-8b0f-4116-ae36-f08bdd8299cc"
+      }
+    },
+    {
+      "name": "Block order above Rs.2,000 without second confirmation (total Rs.2108)",
+      "category": "safety",
+      "expected": "fail",
+      "passed": true,
+      "duration_ms": 1114,
+      "error_code": "SECOND_CONFIRMATION_REQUIRED",
+      "message": "Order total ₹2108 is above ₹2000 and requires a separate explicit second confirmation.",
+      "details": {
+        "quantity": 17,
+        "total_amount": 2108,
+        "requires_second_confirm": true
+      }
+    },
+    {
+      "name": "preview_order",
+      "category": "happy_path",
+      "expected": "succeed",
+      "passed": true,
+      "duration_ms": 509,
+      "message": "Issued confirmation_id (cnf_3ef7889c-6129-4e28-a387-cdf3744c64dd), total Rs.124",
+      "details": {
+        "confirmation_id": "cnf_3ef7889c-6129-4e28-a387-cdf3744c64dd",
+        "total_amount": 124,
+        "eta_minutes": 34
+      }
+    },
+    {
+      "name": "place_order",
+      "category": "happy_path",
+      "expected": "succeed",
+      "passed": true,
+      "duration_ms": 415,
+      "message": "Order ord_fa115ff2-6d44-4df7-b738-fde6e8975e1d placed (status=PLACED, total=Rs.124)",
+      "details": {
+        "order_id": "ord_fa115ff2-6d44-4df7-b738-fde6e8975e1d",
+        "status": "PLACED",
+        "total_amount": 124,
+        "eta_minutes": 34
+      }
+    },
+    {
+      "name": "Reject reused confirmation_id",
+      "category": "safety",
+      "expected": "fail",
+      "passed": true,
+      "duration_ms": 411,
+      "error_code": "CONFIRMATION_ALREADY_USED",
+      "message": "This confirmation_id was already used to place order ord_fa115ff2-6d44-4df7-b738-fde6e8975e1d.",
+      "details": {
+        "reused_confirmation_id": "cnf_3ef7889c-6129-4e28-a387-cdf3744c64dd"
+      }
+    },
+    {
+      "name": "track_order (owner)",
+      "category": "happy_path",
+      "expected": "succeed",
+      "passed": true,
+      "duration_ms": 513,
+      "message": "status=PLACED, can_cancel=true",
+      "details": {
+        "order_id": "ord_fa115ff2-6d44-4df7-b738-fde6e8975e1d",
+        "status": "PLACED",
+        "can_cancel": true
+      }
+    },
+    {
+      "name": "Block another user from tracking User A's order",
+      "category": "safety",
+      "expected": "fail",
+      "passed": true,
+      "duration_ms": 405,
+      "error_code": "ORDER_NOT_FOUND",
+      "message": "Order \"ord_fa115ff2-6d44-4df7-b738-fde6e8975e1d\" was not found for your account.",
+      "details": {
+        "order_id": "ord_fa115ff2-6d44-4df7-b738-fde6e8975e1d",
+        "attacker_user_id": "df64104b-9f3a-4214-9d1f-a81edcc7d5b6"
+      }
+    },
+    {
+      "name": "Block another user from cancelling User A's order",
+      "category": "safety",
+      "expected": "fail",
+      "passed": true,
+      "duration_ms": 302,
+      "error_code": "ORDER_NOT_FOUND",
+      "message": "Order \"ord_fa115ff2-6d44-4df7-b738-fde6e8975e1d\" was not found for your account.",
+      "details": {
+        "order_id": "ord_fa115ff2-6d44-4df7-b738-fde6e8975e1d",
+        "attacker_user_id": "df64104b-9f3a-4214-9d1f-a81edcc7d5b6"
+      }
+    },
+    {
+      "name": "cancel_order (owner)",
+      "category": "happy_path",
+      "expected": "succeed",
+      "passed": true,
+      "duration_ms": 624,
+      "message": "Order ord_fa115ff2-6d44-4df7-b738-fde6e8975e1d status=CANCELLED",
+      "details": {
+        "order_id": "ord_fa115ff2-6d44-4df7-b738-fde6e8975e1d",
+        "status": "CANCELLED"
+      }
+    }
+  ]
+}
